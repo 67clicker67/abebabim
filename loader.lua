@@ -1,6 +1,6 @@
 -- language: Luau, target: any Roblox executor
 -- GitHub-hosted loader — collects the key, then hands off to Vampauth's hosted loader.
--- Vampauth's loader validates the key server-side and serves the panel payload.
+-- Vampauth validates the key server-side and serves the panel payload.
 -- Player runs: loadstring(game:HttpGet("https://raw.githubusercontent.com/67clicker67/abebabim/main/loader.lua"))()
 
 local Players = game:GetService("Players")
@@ -8,6 +8,36 @@ local LP = Players.LocalPlayer
 
 local URL_FLOW   = "https://vampauth.com/49EC712DD2694288/flow"
 local URL_LOADER = "https://vampauth.com/v1/loaders/790f1ee151cd99058dd2458e168428fa.lua"
+
+-- ===== Browser opener — tries every executor-native path, clipboard as safety net =====
+local function open_url(url)
+    local function try(fn)
+        local ok, ret = pcall(fn)
+        return ok and ret == true
+    end
+    local opened =
+        try(function() if type(openbrowser) == "function" then openbrowser(url) return true end return false end)
+        or try(function() if type(open_browser) == "function" then open_browser(url) return true end return false end)
+        or try(function() if syn and syn.open_browser then syn.open_browser(url) return true end return false end)
+        or try(function() if fluxus and fluxus.open_browser then fluxus.open_browser(url) return true end return false end)
+        or try(function()
+            local gs = game:GetService("GuiService")
+            if gs and gs.OpenBrowserWindow then gs:OpenBrowserWindow(url) return true end
+            return false
+        end)
+    pcall(function() if setclipboard then setclipboard(url) end end)
+    return opened
+end
+
+local function toast(msg)
+    pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "Key",
+            Text  = msg,
+            Duration = 4,
+        })
+    end)
+end
 
 -- ===== UI =====
 local gui = Instance.new("ScreenGui")
@@ -40,7 +70,7 @@ local hint = Instance.new("TextLabel")
 hint.Size = UDim2.new(1, -24, 0, 36)
 hint.Position = UDim2.new(0, 12, 0, 42)
 hint.BackgroundTransparency = 1
-hint.Text = "Click 'Get Key' — copy the link, complete the Work.ink checkpoint, then paste your key below."
+hint.Text = "Click 'Get Key' — your browser opens Work.ink, complete the checkpoint, then paste your key below."
 hint.TextColor3 = Color3.fromRGB(160, 165, 180)
 hint.TextSize = 12
 hint.Font = Enum.Font.Gotham
@@ -101,19 +131,28 @@ status.Font = Enum.Font.Gotham
 status.TextXAlignment = Enum.TextXAlignment.Left
 status.Parent = frame
 
--- ===== Get Key =====
+-- ===== Get Key — opens the flow page (Work.ink checkpoint) in the browser =====
 getbtn.MouseButton1Click:Connect(function()
-    if setclipboard then
-        pcall(function() setclipboard(URL_FLOW) end)
-        status.TextColor3 = Color3.fromRGB(120, 220, 140)
-        status.Text = "Link copied. Paste it in your browser to complete Work.ink."
-    else
-        status.TextColor3 = Color3.fromRGB(120, 220, 140)
-        status.Text = "Open in browser: " .. URL_FLOW
-    end
+    getbtn.Text = "Opening..."
+    getbtn.AutoButtonColor = false
+    task.spawn(function()
+        local opened = open_url(URL_FLOW)
+        if opened then
+            status.TextColor3 = Color3.fromRGB(120, 220, 140)
+            status.Text = "Opened in your browser. Complete Work.ink, then paste your key."
+            toast("Browser opened — complete Work.ink, then paste your key.")
+        else
+            status.TextColor3 = Color3.fromRGB(120, 220, 140)
+            status.Text = "Link copied. Paste it in your browser to complete Work.ink."
+            toast("Link copied — paste in browser to complete Work.ink.")
+        end
+        task.wait(1.5)
+        getbtn.Text = "Get Key  (Work.ink link)"
+        getbtn.AutoButtonColor = true
+    end)
 end)
 
--- ===== Continue =====
+-- ===== Continue — set key, fetch hosted loader, run payload =====
 submit.MouseButton1Click:Connect(function()
     local key = box.Text:gsub("%s+", "")
     if #key == 0 then
